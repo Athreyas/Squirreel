@@ -7,6 +7,7 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![Platform: macOS](https://img.shields.io/badge/platform-macOS-lightgrey.svg)
 ![Built with Rust](https://img.shields.io/badge/built%20with-Rust-orange.svg)
+[![crates.io](https://img.shields.io/crates/v/squirreel.svg)](https://crates.io/crates/squirreel)
 
 > **The story behind it:** [1,500 Apple TV purchases, stashed on a NAS](https://monk97.me/writing/squirreel):
 > how it started, how it was planned and built, what broke, and how it grew into this app.
@@ -75,11 +76,13 @@ Authorizations > Authorize This Computer). Without it every download fails with 
 ## Install
 
 ```sh
-cargo install --git https://github.com/Athreyas/Squirreel
+cargo install squirreel
 ```
 
 That builds one binary, `squirreel`, into `~/.cargo/bin`. The web page is built in;
-there is nothing else to install.
+there is nothing else to install. Run the same command again to update to a newer version.
+
+To build the latest unreleased code instead: `cargo install --git https://github.com/Athreyas/Squirreel`.
 
 ## Set up (5 minutes)
 
