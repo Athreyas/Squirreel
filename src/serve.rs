@@ -30,6 +30,9 @@ pub struct App {
 
 pub type Shared = Arc<App>;
 
+/// Note on a title the user wants downloaded even though the library folder has it.
+pub const DOWNLOAD_ANYWAY: &str = "download anyway";
+
 const INDEX: &str = include_str!("web/index.html");
 const CSS: &str = include_str!("web/app.css");
 const JS: &str = include_str!("web/app.js");
@@ -230,7 +233,7 @@ async fn title_action(AxState(app): AxState<Shared>, Path((action, id)): Path<(S
     let from: &[Status] = match action.as_str() {
         "retry" => &[Status::Failed],
         "skip" => &[Status::Failed, Status::Pending],
-        "restore" => &[Status::Skipped],
+        "restore" => &[Status::Skipped, Status::AlreadyHave],
         _ => return (StatusCode::NOT_FOUND, "unknown action").into_response(),
     };
     let n = {
@@ -241,7 +244,12 @@ async fn title_action(AxState(app): AxState<Shared>, Path((action, id)): Path<(S
             match action.as_str() {
                 "retry" => { e.status = Status::Pending; e.attempts = 0; e.note = "retry requested".into(); e.prio = true; }
                 "skip" => { e.status = Status::Skipped; e.note = "skipped by you".into(); e.prio = false; }
-                _ => { e.status = Status::Pending; e.attempts = 0; e.note.clear(); }
+                _ => {
+                    // "download anyway" for titles you already had elsewhere; a rescan leaves them alone
+                    e.note = if e.status == Status::AlreadyHave { DOWNLOAD_ANYWAY.into() } else { String::new() };
+                    e.status = Status::Pending;
+                    e.attempts = 0;
+                }
             }
             e.updated = state::now();
             n += 1;

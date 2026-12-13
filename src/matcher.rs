@@ -139,7 +139,7 @@ pub fn apply(cfg: &Config, rows: &[Item], st: &mut crate::state::State) -> Resul
     std::fs::write(cfg.data.join("match.json"), serde_json::to_vec_pretty(&rep)?)?;
     st.sync_catalog(rows);
     for m in &rep.matched {
-        if st.entries.get(&m.id).map(|e| matches!(e.status, Status::Pending | Status::Failed)).unwrap_or(false) {
+        if st.entries.get(&m.id).map(|e| matches!(e.status, Status::Pending | Status::Failed) && e.note != crate::serve::DOWNLOAD_ANYWAY).unwrap_or(false) {
             st.mark(&m.id, Status::AlreadyHave, &format!("in your library: {}/{}", cfg.library_folder, m.file.rel));
         }
     }
