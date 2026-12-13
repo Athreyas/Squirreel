@@ -3,3 +3,5 @@
 /data/
 # personal notes, exports and deployment details; never published
 /local/
+# private project memory for agents; never published
+/AGENT.md

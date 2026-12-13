@@ -2,7 +2,8 @@
 
 Rust, one binary, web UI embedded from `src/web/`. Read `README.md` first. Maintainer-only
 notes (deployment, lab details, the old Python catalog) live in `local/`, which is gitignored
-and never published.
+and never published. If `AGENT.md` exists (gitignored), read it first: it holds the
+maintainer's private project memory (history, deployment, open items).
 
 ## Hard rules (do not reopen)
 
