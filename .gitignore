@@ -1,0 +1,5 @@
+/target
+.DS_Store
+/data/
+# personal notes, exports and deployment details; never published
+/local/

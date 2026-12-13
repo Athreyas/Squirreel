@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Squirreel · nuts about your movies</title>
+<link rel="stylesheet" href="app.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23c2410c'/%3E%3Cpath d='M9.6 15h12.8c0 5.6-2.7 9.6-6.4 10.2-3.7-.6-6.4-4.6-6.4-10.2z' fill='%23fff' opacity='.85'/%3E%3Cpath d='M7.5 15.2c0-4.4 3.8-7.2 8.5-7.2s8.5 2.8 8.5 7.2z' fill='%23fff'/%3E%3Cpath d='M16 8c0-1.6.7-2.8 2.2-3.4' stroke='%23fff' stroke-width='2' fill='none' stroke-linecap='round'/%3E%3C/svg%3E">
+</head>
+<body>
+<header class="top">
+  <div class="top-in">
+    <a class="brand" href="#overview" aria-label="Overview">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8"/><path class="nut" d="M9.6 15h12.8c0 5.6-2.7 9.6-6.4 10.2-3.7-.6-6.4-4.6-6.4-10.2z"/><path class="cap" d="M7.5 15.2c0-4.4 3.8-7.2 8.5-7.2s8.5 2.8 8.5 7.2z"/><path class="stem" d="M16 8c0-1.6.7-2.8 2.2-3.4"/></svg>
+      <span>Squir<em>reel</em><small>Nuts about your movies</small></span>
+    </a>
+    <nav class="tabs" id="nav">
+      <a href="#overview" data-v="overview">Overview</a>
+      <a href="#queue" data-v="queue">Queue</a>
+      <a href="#settings" data-v="settings">Settings</a>
+    </nav>
+    <div class="ctl" id="ctl">
+      <span class="pill" id="pill"><i></i><b>…</b></span>
+      <div class="seg-btn" role="group" aria-label="Queue control">
+        <button id="b-start" title="Start or continue"><svg viewBox="0 0 16 16"><path d="M4 3l9 5-9 5z"/></svg><span>Start</span></button>
+        <button id="b-pause" title="Finish current downloads, then wait"><svg viewBox="0 0 16 16"><path d="M4 3h3v10H4zM9 3h3v10H9z"/></svg><span>Pause</span></button>
+        <button id="b-stop" title="Finish current downloads and stay stopped"><svg viewBox="0 0 16 16"><path d="M4 4h8v8H4z"/></svg><span>Stop</span></button>
+      </div>
+    </div>
+  </div>
+</header>
+
+<main>
+  <div class="banner" id="banner" hidden></div>
+
+  <!-- OVERVIEW -->
+  <section class="view" id="v-overview">
+    <div class="hero card">
+      <div class="hero-main">
+        <p class="eyebrow">Your stash</p>
+        <div class="hero-num"><b id="h-pct">–</b><span id="h-of"></span></div>
+        <div class="stack" id="h-bar"></div>
+        <ul class="legend" id="h-legend"></ul>
+      </div>
+      <dl class="hero-side" id="h-side"></dl>
+    </div>
+
+    <div class="card now" id="now" hidden></div>
+    <a class="card attn" id="attn" href="#queue/failed" hidden></a>
+
+    <h2 class="sect">The forage so far <small id="s-sub"></small></h2>
+    <div class="kpis" id="kpis"></div>
+
+    <div class="card">
+      <div class="card-h"><div><h3>Download speed</h3><p>MB/s averaged over 15 minutes. Shaded: paused or stopped.</p></div>
+        <div class="seg" id="rng"></div></div>
+      <div class="chart" id="c-speed"></div>
+    </div>
+    <div class="card">
+      <div class="card-h"><div><h3>The stash, growing</h3><p>Total downloaded, in TB.</p></div></div>
+      <div class="chart" id="c-cum"></div>
+    </div>
+    <div class="grid2">
+      <div class="card"><div class="card-h"><div><h3>Per day</h3><p>GB finished each day.</p></div></div><div class="chart" id="c-day"></div></div>
+      <div class="card"><div class="card-h"><div><h3>Busiest hours</h3><p>When the squirrel works hardest: GB per hour.</p></div></div><div id="heat"></div></div>
+    </div>
+    <div class="grid2">
+      <div class="card"><div class="card-h"><div><h3>Biggest acorns</h3></div></div><table class="tbl" id="t-big"></table></div>
+      <div class="card"><div class="card-h"><div><h3>Fastest grabs</h3></div></div><table class="tbl" id="t-fast"></table></div>
+    </div>
+  </section>
+
+  <!-- QUEUE -->
+  <section class="view" id="v-queue" hidden>
+    <div class="q-head">
+      <div class="chips" id="chips"></div>
+      <input id="q" type="search" placeholder="Search titles or shows" aria-label="Search">
+    </div>
+    <div class="card bulk" id="bulk" hidden></div>
+    <div class="card list" id="list"></div>
+  </section>
+
+  <!-- SETTINGS -->
+  <section class="view" id="v-settings" hidden>
+    <div class="set-grid">
+      <aside class="set-nav" id="set-nav">
+        <a href="#settings/health">Setup checks</a>
+        <a href="#settings/storage">Storage</a>
+        <a href="#settings/downloads">Downloads</a>
+        <a href="#settings/notify">Notifications</a>
+        <a href="#settings/library">Purchases</a>
+        <a href="#settings/access">Web access</a>
+        <a href="#settings/activity">Activity log</a>
+        <a href="#settings/about">About</a>
+      </aside>
+      <div class="set-body" id="set-body"></div>
+    </div>
+  </section>
+  <footer class="foot">Squirreel · stashing reels before winter · not affiliated with Apple</footer>
+</main>
+
+<div class="savebar" id="savebar" hidden>
+  <span>You have unsaved changes.</span>
+  <button class="btn ghost" id="discard">Discard</button>
+  <button class="btn primary" id="save">Save changes</button>
+</div>
+<div class="toasts" id="toasts" aria-live="polite"></div>
+<div class="tip" id="tip"></div>
+<script src="app.js"></script>
+</body>
+</html>

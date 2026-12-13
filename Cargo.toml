@@ -1,0 +1,31 @@
+[package]
+name = "squirreel"
+version = "0.1.0"
+edition = "2021"
+description = "Squirreel: stash every Apple TV purchase on your own NAS or disk through the TV app, with a web dashboard"
+license = "MIT"
+readme = "README.md"
+repository = "https://github.com/Athreyas/Squirreel"
+homepage = "https://monk97.me/writing/squirreel"
+keywords = ["apple-tv", "macos", "nas", "downloader", "media"]
+categories = ["command-line-utilities", "multimedia::video"]
+rust-version = "1.80"
+exclude = ["local/", "scripts/", "docs/", ".claude/"]
+
+[dependencies]
+anyhow = "1"
+axum = "0.8"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+clap = { version = "4", features = ["derive"] }
+csv = "1"
+regex = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync", "process", "net", "fs"] }
+async-stream = "0.3"
+futures-core = "0.3"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
+
+[profile.release]
+lto = true
+strip = true
