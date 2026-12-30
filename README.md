@@ -117,7 +117,7 @@ Settings > Privacy & Security, then restart the service from Settings > Web acce
   The charts refresh every 5 minutes.
 - **Queue:** every title, filterable and searchable. Failed titles can be **retried** or
   **skipped**. Skipping only takes a title out of the queue; no file is deleted. Skipped titles
-  can be restored.
+  can be restored, and downloaded titles can be downloaded again.
 - **Settings:** storage folders, daily limit, retries and timeouts, notifications (with a test
   button), reading the purchase list again after you buy something, the web address and port,
   and the activity log.
@@ -171,12 +171,30 @@ them for you.
 
 ## Good to know
 
-- **Some titles cannot be downloaded.** Bundles bought in another country's store (they show
-  with foreign collection names) can fail with "the TV app never started it". The TV app
-  refuses them under your current store; retrying does not help. Changing the Apple ID's
-  country to that store usually does. Otherwise skip them.
+- **Titles that will not download to a network share.** While downloading, the TV app writes
+  into a temporary folder named after the title's collection. For some bundles that name is in
+  another language (for example "A Coleção Peso-Pesado de Rocky"), and over SMB the TV app
+  then fails with "file not found" (error -43 in its Activity window). Squirreel reports these
+  as "the TV app never started it", and retrying does not help. To get them:
+  1. Press **Pause** in Squirreel.
+  2. In the TV app, set **Settings > Files** to a folder on the Mac, press **OK**, and
+     download those titles there.
+  3. Set the folder back to the share and press **OK**. Then choose **File > Library >
+     Organize Library > Consolidate files** to copy them onto the share.
+  4. Press **Retry** on them in Squirreel. It finds the copies and marks them downloaded.
+
+  While the TV app saves anywhere other than Squirreel's download folder, Squirreel starts
+  no downloads, so nothing lands on the Mac by accident.
 - "Lists it as downloaded but has no file": remove the download in the TV app (right-click >
-  Remove Download), then press Retry.
+  Remove Download), then press Retry. If the title still shows as downloaded, quit and reopen
+  the TV app.
+- **Download again** (Queue, on a downloaded title) fetches a title once more, for example after
+  changing the TV app's download quality. Remove the old download in the TV app first; it will
+  not fetch a title it still has.
+- **Quality:** the TV app downloads up to 1080p HD; Apple offers no 4K, HDR or Dolby Vision
+  downloads on a Mac. With **Download Multichannel Audio** on (TV app > Settings > Playback),
+  some titles arrive as `.movpkg` packages with 5.1 sound but a lower video resolution.
+  Squirreel handles both kinds.
 - The TV app names and arranges the files itself. Do not rename or move them, or the TV app
   loses track of them.
 - Logs: `~/Library/Logs/squirreel/` (`events.log` is structured, one JSON object per
@@ -186,8 +204,9 @@ them for you.
 
 One Rust binary. It reads the TV app library through JavaScript for Automation
 (`osascript -l JavaScript`), asks the app to download a title by its persistent ID, and watches
-the TV app's temporary download folder for progress. A title counts as done when a file of
-exactly the catalog size appears in the media folder. Downloads are logged as events; the
+the TV app's temporary download folder for progress. A title counts as done when the TV app
+reports a file in the media folder of exactly the catalog size, or a `.movpkg` package whose
+streams are all complete. Downloads are logged as events; the
 charts are drawn from that log. The page is plain HTML, CSS and JavaScript embedded in the
 binary (`src/web/`).
 

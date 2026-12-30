@@ -39,25 +39,112 @@ fn share_dir(app: &Shared) -> PathBuf {
     app.cfg().tv_dir()
 }
 
-/// The TV app's in-progress downloads: size -> (bytes read so far, seconds since the file last grew).
-fn tmp_progress(app: &Shared) -> HashMap<u64, (u64, u64)> {
-    let mut out = HashMap::new();
-    let Ok(rd) = std::fs::read_dir(share_dir(app).join("Downloads-TV")) else { return out };
-    for e in rd.flatten() {
-        let plist = e.path().join("Info.plist");
-        let Ok(o) = std::process::Command::new("plutil").args(["-convert", "json", "-o", "-"]).arg(&plist).output() else { continue };
-        let Ok(v) = serde_json::from_slice::<serde_json::Value>(&o.stdout) else { continue };
-        if let (Some(size), Some(read)) = (v["size"].as_u64(), v["bytes-read"].as_u64()) {
-            let age = std::fs::metadata(e.path().join("download.m4v"))
-                .and_then(|m| m.modified())
-                .ok()
-                .and_then(|t| t.elapsed().ok())
-                .map(|d| d.as_secs())
-                .unwrap_or(u64::MAX);
-            out.insert(size, (read, age));
+/// One of the TV app's in-progress downloads (a `<title> / <collection> / <director>.tmp` folder).
+struct Tmp {
+    /// folder name, lowercased
+    name: String,
+    /// expected size from Info.plist (0 if unknown)
+    size: u64,
+    /// bytes read so far, from Info.plist
+    read: u64,
+    /// seconds since anything in the folder was last written
+    age: u64,
+}
+
+impl Tmp {
+    /// Progress in catalog bytes: packaged downloads (`.movpkg`) have their own size.
+    fn done_of(&self, catalog_size: u64) -> u64 {
+        if self.size == 0 || self.size == catalog_size {
+            self.read
+        } else {
+            (self.read as u128 * catalog_size as u128 / self.size as u128) as u64
         }
     }
+}
+
+/// Seconds since the newest write in `d` or (up to `depth` levels) below it.
+fn newest_age(d: &Path, depth: u32) -> u64 {
+    let mut best = u64::MAX;
+    let Ok(rd) = std::fs::read_dir(d) else { return best };
+    for e in rd.flatten() {
+        if let Some(a) = e.metadata().ok().and_then(|m| m.modified().ok()).and_then(|t| t.elapsed().ok()) {
+            best = best.min(a.as_secs());
+        }
+        if depth > 0 && e.file_type().map(|t| t.is_dir()).unwrap_or(false) {
+            best = best.min(newest_age(&e.path(), depth - 1));
+        }
+    }
+    best
+}
+
+fn tmp_progress(app: &Shared) -> Vec<Tmp> {
+    let mut out = Vec::new();
+    let Ok(rd) = std::fs::read_dir(share_dir(app).join("Downloads-TV")) else { return out };
+    for e in rd.flatten() {
+        let name = e.file_name().to_string_lossy().to_lowercase();
+        if !name.ends_with(".tmp") {
+            continue;
+        }
+        let plist = e.path().join("Info.plist");
+        let v = std::process::Command::new("plutil")
+            .args(["-convert", "json", "-o", "-"])
+            .arg(&plist)
+            .output()
+            .ok()
+            .and_then(|o| serde_json::from_slice::<serde_json::Value>(&o.stdout).ok())
+            .unwrap_or_default();
+        // packaged downloads write into sub-folders, so look two levels down
+        let age = newest_age(&e.path(), 2);
+        out.push(Tmp { name, size: v["size"].as_u64().unwrap_or(0), read: v["bytes-read"].as_u64().unwrap_or(0), age });
+    }
     out
+}
+
+/// The TV app's file-name form of a title: `/` and `:` become `_`.
+fn file_name_of(title: &str) -> String {
+    title.replace(['/', ':'], "_").to_lowercase()
+}
+
+/// The temp folder for `it`: by exact size, else by title (the folder name starts with it).
+fn find_tmp<'a>(tmps: &'a [Tmp], it: &Item) -> Option<&'a Tmp> {
+    let sz = size_of(it);
+    tmps.iter().find(|t| t.size == sz).or_else(|| {
+        let pre = format!("{} _ ", file_name_of(&it.name));
+        let mut hits = tmps.iter().filter(|t| t.name.starts_with(&pre));
+        let first = hits.next();
+        if hits.next().is_some() { None } else { first }
+    })
+}
+
+/// Bytes of a finished download at `p`, or None while it is incomplete. A plain video file
+/// must match the catalog size exactly. An HLS package (`.movpkg`, what the TV app saves for
+/// some titles when "Download Multichannel Audio" is on) has its own size; it is finished when
+/// its `boot.xml` marks every stream complete.
+fn finished_bytes(p: &Path, catalog_size: u64) -> Option<u64> {
+    let m = std::fs::metadata(p).ok()?;
+    if m.is_file() {
+        return (m.len() == catalog_size).then_some(m.len());
+    }
+    if p.extension().and_then(|x| x.to_str()) != Some("movpkg") {
+        return None;
+    }
+    let boot = std::fs::read_to_string(p.join("boot.xml")).ok()?;
+    let streams = boot.matches("<Stream ").count();
+    if streams == 0 || boot.matches("<Complete>YES</Complete>").count() < streams {
+        return None;
+    }
+    Some(dir_size(p))
+}
+
+fn dir_size(d: &Path) -> u64 {
+    let Ok(rd) = std::fs::read_dir(d) else { return 0 };
+    rd.flatten()
+        .map(|e| match e.metadata() {
+            Ok(m) if m.is_dir() => dir_size(&e.path()),
+            Ok(m) => m.len(),
+            Err(_) => 0,
+        })
+        .sum()
 }
 
 /// Finished video files under AppleTV (not the .tmp area): size -> path, only for unique sizes.
@@ -125,7 +212,8 @@ async fn reconcile(app: &Shared) {
             continue;
         }
         let cur = st.entries.get(&r.persistent_id).map(|e| e.status);
-        if matches!(cur, Some(Status::Done | Status::AlreadyHave)) {
+        let again = st.entries.get(&r.persistent_id).map(|e| e.note == crate::serve::DOWNLOAD_AGAIN).unwrap_or(false);
+        if matches!(cur, Some(Status::Done | Status::AlreadyHave)) || again {
             continue;
         }
         if let Some(p) = files.get(&sz) {
@@ -138,11 +226,10 @@ async fn reconcile(app: &Shared) {
                 *st.ledger.entry(today.clone()).or_default() += sz;
             }
             done += 1;
-        } else if let Some((read, age)) = prog.get(&sz).filter(|(_, age)| *age < stall_s) {
-            let _ = age;
+        } else if let Some(t) = find_tmp(&prog, r).filter(|t| t.age < stall_s) {
             st.mark(&r.persistent_id, Status::Downloading, "adopted a running download");
             if let Some(e) = st.entries.get_mut(&r.persistent_id) {
-                e.bytes_done = *read;
+                e.bytes_done = t.done_of(sz);
             }
             adopted += 1;
         }
@@ -204,18 +291,18 @@ async fn tick(app: &Shared, live: &mut HashMap<String, Live>, warned: &mut HashM
             let it = app.rows.iter().find(|r| &r.persistent_id == id).unwrap();
             let lv = live.entry(id.clone()).or_insert_with(|| Live { started: Instant::now(), last_bytes: 0, pct_logged: 0 });
             let path = probed.as_ref().ok().and_then(|m| m.get(id)).cloned().flatten();
-            let file_ok = path.as_ref().map(|p| std::fs::metadata(p).map(|m| m.len() == *sz).unwrap_or(false)).unwrap_or(false);
-            if file_ok {
+            let fin = path.as_deref().filter(|p| !p.is_empty()).and_then(|p| finished_bytes(Path::new(p), *sz));
+            if let Some(bytes) = fin {
                 let p = path.unwrap();
                 {
                     let mut st = app.state.lock().unwrap();
                     st.mark(id, Status::Done, &format!("on NAS: {}", rel(app, Path::new(&p))));
                     if let Some(e) = st.entries.get_mut(id) {
-                        e.bytes_done = *sz;
+                        e.bytes_done = bytes;
                     }
                     app.commit(&mut st);
                 }
-                event("finished", json!({"id": id, "name": label(it), "bytes": sz, "secs": lv.started.elapsed().as_secs(), "path": p}));
+                event("finished", json!({"id": id, "name": label(it), "bytes": bytes, "secs": lv.started.elapsed().as_secs(), "path": p}));
                 live.remove(id);
                 note(app, "Download finished", &format!("{} ({:.2} GB)", label(it), it.gb), "default", "white_check_mark").await;
                 continue;
@@ -223,7 +310,8 @@ async fn tick(app: &Shared, live: &mut HashMap<String, Live>, warned: &mut HashM
             let mut fail: Option<String> = None;
             if path.as_deref() == Some("") {
                 fail = Some("the TV app lists it as downloaded but has no file; remove the download in the TV app and it will retry".into());
-            } else if let Some((read, age)) = prog.get(sz) {
+            } else if let Some(t) = find_tmp(&prog, it) {
+                let (read, age) = (&t.done_of(*sz), &t.age);
                 if *read > lv.last_bytes {
                     lv.last_bytes = *read;
                     let mut st = app.state.lock().unwrap();
@@ -233,7 +321,7 @@ async fn tick(app: &Shared, live: &mut HashMap<String, Live>, warned: &mut HashM
                     }
                     app.commit(&mut st);
                 }
-                let pct = 100 * *read / (*sz).max(1);
+                let pct = (100 * *read / (*sz).max(1)).min(100);
                 if pct / 10 > lv.pct_logged / 10 {
                     lv.pct_logged = pct;
                     event("progress", json!({"id": id, "name": label(it), "pct": pct, "bytes": read, "file_age_s": age}));
@@ -243,10 +331,10 @@ async fn tick(app: &Shared, live: &mut HashMap<String, Live>, warned: &mut HashM
                     fail = Some(format!("no data written for {} minutes", cfg.stall_min));
                 }
             } else if lv.started.elapsed() > grace && path.is_none() {
-                fail = Some("the TV app never started it (an error dialog may be showing in the TV app)".into());
+                fail = Some("the TV app never started it (check the TV app's Activity window; see \"Good to know\" in the README)".into());
             }
             if let Some(why) = fail {
-                event("failed", json!({"id": id, "name": label(it), "why": why, "probe_path": path, "tmp": prog.get(sz), "secs": lv.started.elapsed().as_secs()}));
+                event("failed", json!({"id": id, "name": label(it), "why": why, "probe_path": path, "tmp": find_tmp(&prog, it).map(|t| (&t.name, t.read, t.age)), "secs": lv.started.elapsed().as_secs()}));
                 live.remove(id);
                 let attempts;
                 {
@@ -271,6 +359,14 @@ async fn tick(app: &Shared, live: &mut HashMap<String, Live>, warned: &mut HashM
     if !mounted(app) {
         once_per_day(app, warned, "mount", "Media folder not found", &format!("Cannot find {}. Mount the share (or fix the path in Settings); downloads wait until then.", cfg.tv_dir().display()), "warning").await;
         return;
+    }
+    // The TV app saves wherever its own setting says; never start a download that would land
+    // somewhere other than the folder this service watches (such as the Mac's own disk).
+    if let Some(tv) = crate::doctor::tv_media_folder() {
+        if Path::new(tv.trim_end_matches('/')) != cfg.tv_dir().as_path() {
+            once_per_day(app, warned, "tv_folder", "TV app saves elsewhere", &format!("The TV app saves to {tv}, not {}. Downloads wait until they match (TV app > Settings > Files).", cfg.tv_dir().display()), "warning").await;
+            return;
+        }
     }
     let cap = cfg.cap_bytes();
     let mut running = running;
@@ -313,10 +409,20 @@ async fn tick(app: &Shared, live: &mut HashMap<String, Live>, warned: &mut HashM
                     app.commit(&mut st);
                     continue;
                 }
-                let ok_on_share = p.starts_with(&cfg.mount_root) && std::fs::metadata(p).map(|m| m.len() == sz).unwrap_or(false);
+                let fin = if p.starts_with(&cfg.mount_root) { finished_bytes(Path::new(p), sz) } else { None };
                 let mut st = app.state.lock().unwrap();
-                if ok_on_share {
+                let again = st.entries.get(&id).map(|e| e.note == crate::serve::DOWNLOAD_AGAIN).unwrap_or(false);
+                if again {
+                    // the TV app will not fetch a title it already has
+                    st.mark(&id, Status::Failed, "the TV app still has this download; in the TV app right-click the title > Remove Download, then press Retry");
+                    if let Some(e) = st.entries.get_mut(&id) {
+                        e.attempts = max_att;
+                    }
+                } else if let Some(bytes) = fin {
                     st.mark(&id, Status::Done, &format!("on NAS: {}", rel(app, Path::new(p))));
+                    if let Some(e) = st.entries.get_mut(&id) {
+                        e.bytes_done = bytes;
+                    }
                 } else {
                     st.mark(&id, Status::Failed, &format!("TV app already holds a file elsewhere: {p}"));
                     if let Some(e) = st.entries.get_mut(&id) {
@@ -357,5 +463,49 @@ async fn tick(app: &Shared, live: &mut HashMap<String, Live>, warned: &mut HashM
                 return;
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn packages_finish_when_every_stream_is_complete() {
+        let d = std::env::temp_dir().join(format!("squirreel-test-{}.movpkg", std::process::id()));
+        std::fs::create_dir_all(d.join("0-a")).unwrap();
+        std::fs::write(d.join("0-a/(0).frag"), vec![0u8; 1000]).unwrap();
+        let boot = |a: &str, b: &str| format!("<Streams><Stream ID=\"0\"><Complete>{a}</Complete></Stream><Stream ID=\"1\"><Complete>{b}</Complete></Stream></Streams>");
+        std::fs::write(d.join("boot.xml"), boot("YES", "NO")).unwrap();
+        assert_eq!(finished_bytes(&d, 5), None);
+        std::fs::write(d.join("boot.xml"), boot("YES", "YES")).unwrap();
+        let n = finished_bytes(&d, 5).unwrap();
+        assert!(n > 1000);
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// `SQUIRREEL_TEST_PKG=/path/to/x.movpkg cargo test -- --ignored`: a real package reads as finished.
+    #[test]
+    #[ignore]
+    fn a_real_package_is_finished() {
+        let p = std::env::var("SQUIRREEL_TEST_PKG").unwrap();
+        assert!(finished_bytes(Path::new(&p), 0).unwrap() > 1_000_000_000);
+    }
+
+    #[test]
+    fn plain_files_must_match_the_catalog_size() {
+        let f = std::env::temp_dir().join(format!("squirreel-test-{}.m4v", std::process::id()));
+        std::fs::write(&f, vec![0u8; 10]).unwrap();
+        assert_eq!(finished_bytes(&f, 10), Some(10));
+        assert_eq!(finished_bytes(&f, 11), None);
+        std::fs::remove_file(&f).unwrap();
+    }
+
+    #[test]
+    fn temp_folder_names_use_the_tv_apps_file_name_form() {
+        assert_eq!(file_name_of("Speed 2: Cruise Control"), "speed 2_ cruise control");
+        let t = |name: &str| Tmp { name: name.into(), size: 0, read: 0, age: 0 };
+        let tmps = [t("speed _ hız tuzağı, 2 film _ jan de bont.tmp"), t("speed 2_ cruise control _ x _ y.tmp")];
+        assert_eq!(tmps.iter().filter(|x| x.name.starts_with(&format!("{} _ ", file_name_of("Speed")))).count(), 1);
     }
 }

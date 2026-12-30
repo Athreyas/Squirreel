@@ -22,6 +22,50 @@ pub fn supervised() -> bool {
     std::env::var("XPC_SERVICE_NAME").map(|v| !v.is_empty() && v != "0").unwrap_or(false)
 }
 
+/// The TV app's media folder from its preferences, as a path.
+pub fn tv_media_folder() -> Option<String> {
+    // Read the file itself: `defaults read` goes through cfprefsd, which can hang for minutes.
+    let plist = Path::new(&std::env::var("HOME").ok()?).join("Library/Preferences/com.apple.TV.plist");
+    let mut child = std::process::Command::new("plutil")
+        .args(["-extract", "media-folder-url", "raw", "-o", "-"])
+        .arg(&plist)
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .ok()?;
+    let t0 = std::time::Instant::now();
+    while child.try_wait().ok()?.is_none() {
+        if t0.elapsed() > Duration::from_secs(5) {
+            let _ = child.kill();
+            let _ = child.wait();
+            return None;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let o = child.wait_with_output().ok()?;
+    if !o.status.success() {
+        return None;
+    }
+    let url = String::from_utf8_lossy(&o.stdout).trim().to_string();
+    let path = url.strip_prefix("file://")?;
+    // percent-decode (spaces and non-ASCII letters arrive as %XX)
+    let b = path.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%' && i + 2 < b.len() {
+            if let Ok(v) = u8::from_str_radix(&path[i + 1..i + 3], 16) {
+                out.push(v);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(b[i]);
+        i += 1;
+    }
+    String::from_utf8(out).ok()
+}
+
 pub async fn run(cfg: &Config, titles: usize) -> Vec<Value> {
     let mut out = Vec::new();
     let tv = Path::new("/System/Applications/TV.app").exists();
@@ -48,6 +92,14 @@ pub async fn run(cfg: &Config, titles: usize) -> Vec<Value> {
     out.push(check("media", "Download folder", if ok { "ok" } else { "fail" },
         if ok { format!("{} is reachable.{free}", dir.display()) } else { format!("{} is not reachable.", dir.display()) },
         "Mount the share (Finder > Go > Connect to Server), then in the TV app choose Settings > Files > Change and pick this folder. If macOS blocks access, give this program Full Disk Access."));
+
+    // The TV app's own setting decides where files go; it must be the folder Squirreel watches.
+    if let Some(tv) = tv_media_folder() {
+        let same = Path::new(tv.trim_end_matches('/')) == dir.as_path();
+        out.push(check("tv_folder", "TV app saves to this folder", if same { "ok" } else { "fail" },
+            if same { format!("The TV app saves to {}.", dir.display()) } else { format!("The TV app saves to {tv}, but Squirreel watches {}.", dir.display()) },
+            "In the TV app choose Settings > Files > Change, pick the download folder, and press OK (the change is only saved after OK)."));
+    }
 
     if cfg.library_folder.trim().is_empty() {
         out.push(check("library", "Existing movie library", "ok", "Off: every purchase is downloaded.".into(), ""));

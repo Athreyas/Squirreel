@@ -1,6 +1,6 @@
 [package]
 name = "squirreel"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 description = "Squirreel: stash every Apple TV purchase on your own NAS or disk through the TV app, with a web dashboard"
 license = "MIT"

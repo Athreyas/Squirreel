@@ -32,6 +32,8 @@ pub type Shared = Arc<App>;
 
 /// Note on a title the user wants downloaded even though the library folder has it.
 pub const DOWNLOAD_ANYWAY: &str = "download anyway";
+/// Note on a downloaded title queued again by hand.
+pub const DOWNLOAD_AGAIN: &str = "download again";
 
 const INDEX: &str = include_str!("web/index.html");
 const CSS: &str = include_str!("web/app.css");
@@ -227,13 +229,15 @@ async fn override_cap(AxState(app): AxState<Shared>, Path(mode): Path<String>, h
 
 /// Per-title actions. `id` is a persistentID, or "failed" for every failed title.
 /// retry: back in the queue, ahead of the normal order. skip: out of the queue (files are
-/// never touched). restore: a skipped title goes back to pending.
+/// never touched). restore: a skipped title goes back to pending. again: a downloaded title goes
+/// back in the queue (the user removes the old download in the TV app first).
 async fn title_action(AxState(app): AxState<Shared>, Path((action, id)): Path<(String, String)>, h: HeaderMap) -> Response {
     if let Some(r) = guard(&h) { return r; }
     let from: &[Status] = match action.as_str() {
         "retry" => &[Status::Failed],
         "skip" => &[Status::Failed, Status::Pending],
         "restore" => &[Status::Skipped, Status::AlreadyHave],
+        "again" => &[Status::Done],
         _ => return (StatusCode::NOT_FOUND, "unknown action").into_response(),
     };
     let n = {
@@ -244,6 +248,7 @@ async fn title_action(AxState(app): AxState<Shared>, Path((action, id)): Path<(S
             match action.as_str() {
                 "retry" => { e.status = Status::Pending; e.attempts = 0; e.note = "retry requested".into(); e.prio = true; }
                 "skip" => { e.status = Status::Skipped; e.note = "skipped by you".into(); e.prio = false; }
+                "again" => { e.status = Status::Pending; e.attempts = 0; e.bytes_done = 0; e.note = DOWNLOAD_AGAIN.into(); e.prio = true; }
                 _ => {
                     // "download anyway" for titles you already had elsewhere; a rescan leaves them alone
                     e.note = if e.status == Status::AlreadyHave { DOWNLOAD_ANYWAY.into() } else { String::new() };

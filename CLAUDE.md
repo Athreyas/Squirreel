@@ -36,10 +36,16 @@ maintainer's private project memory (history, deployment, open items).
 - `Application('TV').libraryPlaylists[0].tracks` has the purchases; query by persistentID
   (bulk per-track reads take minutes). `download` returns at once; the app downloads in the
   background, in practice one at a time; there is **no cancel**, so Stop = finish current.
-- Progress: `<tv_folder>/Downloads-TV/*.tmp/Info.plist` (`size`, `bytes-read`). Done = a file
-  in the media folder whose size equals the catalog size exactly.
-- Error 3048 = Mac not authorized for the Apple ID. Bundles bought in another country's store
-  never start ("never started"); retrying does not help.
+- Progress: `<tv_folder>/Downloads-TV/<title> _ <collection> _ <director>.tmp/Info.plist`
+  (`size`, `bytes-read`), matched to a title by size, else by name. Done = the track's location
+  is a file of exactly the catalog size, or a `.movpkg` whose `boot.xml` marks every stream
+  `<Complete>YES`. Packages come with "Download Multichannel Audio" on: lower-res video, E-AC-3
+  5.1, their own size. No 4K/HDR downloads exist on macOS (max 1080p).
+- Error 3048 = Mac not authorized for the Apple ID. "Never started" on an SMB share = a
+  non-ASCII collection name in the temp folder (TV app error -43), not the storefront; the
+  fix is a local media folder, then Consolidate files (README "Good to know").
+- The TV app's media folder is `defaults read com.apple.TV media-folder-url`; the runner
+  starts nothing while it differs from `tv_dir()`. Changing it in the TV app saves only on OK.
 - A `fileTrack` with no location = the TV app thinks it downloaded but has no file; the user
   must remove the download in the TV app.
 - SMB listings can show stale entries and Unicode-normalization quirks.

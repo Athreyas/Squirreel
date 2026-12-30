@@ -311,7 +311,8 @@ function renderQueue() {
     const acts = i.status === "failed" ? `<button class="btn sm" data-a="retry" data-id="${i.id}">Retry</button><button class="btn sm danger" data-a="skip" data-id="${i.id}">Skip</button>`
       : i.status === "pending" ? `<button class="btn sm ghost" data-a="skip" data-id="${i.id}">Skip</button>`
       : i.status === "skipped" ? `<button class="btn sm" data-a="restore" data-id="${i.id}">Restore</button>`
-      : i.status === "already_have" ? `<button class="btn sm" data-a="restore" data-id="${i.id}" title="Download it into the TV app folder too">Download anyway</button>` : "";
+      : i.status === "already_have" ? `<button class="btn sm" data-a="restore" data-id="${i.id}" title="Download it into the TV app folder too">Download anyway</button>`
+      : i.status === "done" ? `<button class="btn sm ghost" data-a="again" data-id="${i.id}" title="Queue it again, for example after changing the download quality">Download again</button>` : "";
     const p = i.status === "downloading" && i.gb ? Math.min(100, 100 * i.done_gb / i.gb) : null;
     const meta = [fmtGB(i.gb), p != null ? Math.round(p) + "%" : "", i.status === "failed" && i.attempts && !/attempt/.test(i.note) ? `attempt ${i.attempts} of ${S.max_attempts}` : "", i.note].filter(Boolean).map(esc).join(" · ");
     return `<div class="item"><span class="kind">${kind[i.type] || ""}</span><span class="t" title="${esc(label(i))}">${esc(label(i))}</span>
@@ -326,7 +327,8 @@ document.addEventListener("click", async e => {
   if (b && b.dataset.id) {
     const a = b.dataset.a, id = b.dataset.id;
     if (a === "skip" && id === "failed" && !confirm("Skip every failed title? They leave the queue; you can restore them from the Skipped filter.")) return;
-    await act(`api/title/${a}/${encodeURIComponent(id)}`, j => `${{retry: "Queued again", skip: "Skipped", restore: "Back in the queue"}[a]}: ${j.changed} title${j.changed === 1 ? "" : "s"}.`);
+    if (a === "again" && !confirm("Download this title again?\n\nFirst remove the old download in the TV app (right-click the title > Remove Download). The TV app will not fetch a title it still has.")) return;
+    await act(`api/title/${a}/${encodeURIComponent(id)}`, j => `${{retry: "Queued again", skip: "Skipped", restore: "Back in the queue", again: "Queued to download again"}[a]}: ${j.changed} title${j.changed === 1 ? "" : "s"}.`);
   }
   if (e.target.closest("[data-more]")) { qlimit += 200; renderQueue(); }
 });
